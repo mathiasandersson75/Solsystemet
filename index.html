@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vårt Solsystem - 3D Modell för Åk 6</title>
+    <!-- Laddar Tailwind CSS för modern design och responsivitet -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Laddar Three.js för 3D-grafik -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Laddar Google Fonts (Inter och Space Grotesk för rymdkänsla) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #03050a;
+            font-family: 'Inter', sans-serif;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        h1, h2, h3, .font-space {
+            font-family: 'Space Grotesk', sans-serif;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            touch-action: none;
+        }
+        /* Glas-effekt för UI-paneler */
+        .glass-panel {
+            background: rgba(10, 15, 30, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        /* Anpassad scrollbar för mobil/små skärmar */
+        .custom-scroll::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.4);
+            border-radius: 9999px;
+        }
+        /* Etiketter som följer planeterna i 3D */
+        .planet-label {
+            position: fixed;
+            pointer-events: auto;
+            cursor: pointer;
+            transform: translate(-50%, -130%);
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 5;
+            white-space: nowrap;
+        }
+        .planet-label:hover {
+            transform: translate(-50%, -140%) scale(1.08);
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px) scale(0.97); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D-Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Container för flytande 2D-namnetiketter ovanpå planeterna -->
+    <div id="labels-container" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- Övre UI-rad: Titel, Filter & Kontroller -->
+    <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <!-- Titelkort -->
+        <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto max-w-sm">
+            <div class="flex items-center gap-2.5">
+                <span class="text-2xl">🪐</span>
+                <div>
+                    <h1 class="font-space font-bold text-base sm:text-lg leading-tight text-white">Vårt Solsystem 3D</h1>
+                    <p class="text-[11px] sm:text-xs text-slate-300">Klicka på en himlakropp för fakta! Dra för att rotera.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter & Kontrollknappar -->
+        <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+            <!-- Kategori-filter -->
+            <div class="glass-panel rounded-2xl p-1 flex items-center gap-1 text-xs font-semibold">
+                <button id="filter-all" data-filter="all" class="filter-btn px-3 py-1.5 rounded-xl bg-indigo-500 text-white shadow transition">
+                    Alla
+                </button>
+                <button id="filter-rocky" data-filter="stenplanet" class="filter-btn px-3 py-1.5 rounded-xl text-slate-300 hover:bg-amber-500/20 hover:text-amber-200 transition flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+                    Stenplaneter
+                </button>
+                <button id="filter-gas" data-filter="gasplanet" class="filter-btn px-3 py-1.5 rounded-xl text-slate-300 hover:bg-cyan-500/20 hover:text-cyan-200 transition flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block"></span>
+                    Gasplaneter
+                </button>
+            </div>
+
+            <!-- Spela / Pausa & Återställ vy -->
+            <div class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+                <button id="btn-play-pause" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-white hover:bg-white/10 transition flex items-center gap-1.5" title="Pausa eller starta planeternas rörelse">
+                    <span id="play-pause-icon">⏸️</span>
+                    <span id="play-pause-text" class="hidden sm:inline">Pausa</span>
+                </button>
+                <button id="btn-labels" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/20 transition" title="Visa/dölj namn">
+                    🏷️ Namn
+                </button>
+                <button id="btn-reset" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-white hover:bg-white/10 transition" title="Återställ kameravyn">
+                    🔄 Vy
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Faktakort (Modal/Sidopanel som dyker upp när man klickar på en planet) -->
+    <aside id="fact-card" class="hidden fixed right-3 sm:right-5 top-28 sm:top-24 bottom-24 sm:bottom-auto z-30 w-[calc(100vw-1.5rem)] sm:w-80 md:w-96 glass-panel rounded-3xl p-5 overflow-y-auto custom-scroll animate-fade-in">
+        <div class="flex items-start justify-between gap-3 mb-3">
+            <div>
+                <span id="fact-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5">
+                    Typ
+                </span>
+                <h2 id="fact-name" class="font-space font-bold text-2xl text-white">Planetnamn</h2>
+                <p id="fact-subtitle" class="text-xs text-slate-300 mt-0.5"></p>
+            </div>
+            <button id="btn-close-fact" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white text-sm transition shrink-0" aria-label="Stäng faktaruta">
+                ✕
+            </button>
+        </div>
+
+        <!-- Kort beskrivning för åk 6 -->
+        <p id="fact-description" class="text-sm text-slate-200 leading-relaxed mb-4"></p>
+
+        <!-- Snabbfakta-rutnät -->
+        <div class="grid grid-cols-2 gap-2.5 mb-4">
+            <div class="bg-slate-900/60 border border-white/10 rounded-2xl p-2.5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Diameter (jämfört med Jorden)</div>
+                <div id="fact-size" class="font-semibold text-sm text-white mt-0.5">-</div>
+            </div>
+            <div class="bg-slate-900/60 border border-white/10 rounded-2xl p-2.5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Avstånd från solen</div>
+                <div id="fact-distance" class="font-semibold text-sm text-white mt-0.5">-</div>
+            </div>
+            <div class="bg-slate-900/60 border border-white/10 rounded-2xl p-2.5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Ett varv runt solen</div>
+                <div id="fact-year" class="font-semibold text-sm text-white mt-0.5">-</div>
+            </div>
+            <div class="bg-slate-900/60 border border-white/10 rounded-2xl p-2.5">
+                <div class="text-[10px] uppercase tracking-wider text-slate-400">Temperatur</div>
+                <div id="fact-temp" class="font-semibold text-sm text-white mt-0.5">-</div>
+            </div>
+        </div>
+
+        <!-- Kul att veta! -->
+        <div class="bg-indigo-500/15 border border-indigo-400/30 rounded-2xl p-3">
+            <div class="text-xs font-bold text-indigo-300 mb-1 flex items-center gap-1.5">
+                <span>💡</span> Visste du att...
+            </div>
+            <p id="fact-fun" class="text-xs text-slate-200 leading-relaxed"></p>
+        </div>
+    </aside>
+
+    <!-- Nedre UI-rad: Snabbmeny uppdelad i Sol, Stenplaneter & Gasplaneter -->
+    <nav class="fixed bottom-3 left-0 right-0 z-20 px-3 pointer-events-none flex justify-center">
+        <div class="glass-panel rounded-2xl p-2 pointer-events-auto flex items-center gap-2 overflow-x-auto custom-scroll max-w-full">
+            <!-- Grupp: Stjärna -->
+            <div class="flex items-center gap-1 shrink-0">
+                <button data-body="Solen" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 hover:bg-yellow-500/30 transition">
+                    ☀️ Solen
+                </button>
+            </div>
+
+            <div class="h-6 w-px bg-white/15 shrink-0"></div>
+
+            <!-- Grupp: Stenplaneter -->
+            <div class="flex items-center gap-1 shrink-0">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-amber-300 px-1.5 hidden md:inline">Stenplaneter:</span>
+                <button data-body="Merkurius" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-amber-500/25 hover:text-white border border-transparent hover:border-amber-400/40 transition">Merkurius</button>
+                <button data-body="Venus" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-amber-500/25 hover:text-white border border-transparent hover:border-amber-400/40 transition">Venus</button>
+                <button data-body="Jorden" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-amber-500/25 hover:text-white border border-transparent hover:border-amber-400/40 transition">Jorden</button>
+                <button data-body="Mars" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-amber-500/25 hover:text-white border border-transparent hover:border-amber-400/40 transition">Mars</button>
+            </div>
+
+            <div class="h-6 w-px bg-white/15 shrink-0"></div>
+
+            <!-- Grupp: Gasplaneter -->
+            <div class="flex items-center gap-1 shrink-0">
+                <span class="text-[10px] uppercase font-bold tracking-wider text-cyan-300 px-1.5 hidden md:inline">Gasplaneter:</span>
+                <button data-body="Jupiter" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-cyan-500/25 hover:text-white border border-transparent hover:border-cyan-400/40 transition">Jupiter</button>
+                <button data-body="Saturnus" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-cyan-500/25 hover:text-white border border-transparent hover:border-cyan-400/40 transition">Saturnus</button>
+                <button data-body="Uranus" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-cyan-500/25 hover:text-white border border-transparent hover:border-cyan-400/40 transition">Uranus</button>
+                <button data-body="Neptunus" class="nav-body-btn px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 hover:bg-cyan-500/25 hover:text-white border border-transparent hover:border-cyan-400/40 transition">Neptunus</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Liten skalnotis i nedre vänstra hörnet (desktop) -->
+    <div class="hidden lg:block fixed bottom-20 left-4 z-10 pointer-events-none text-[11px] text-slate-400 bg-slate-950/60 border border-white/10 rounded-xl px-3 py-1.5">
+        ℹ️ Solen är extra stor för att tydligt visa storleksskillnaden mot jorden!
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. FAKTA & DATA OM SOLSYSTEMETS HIMLAKROPPAR (Anpassat för åk 6)
+        // ============================================================
+        const PLANET_DATA = [
+            {
+                name: 'Solen',
+                type: 'stjärna',
+                typeLabel: 'Stjärna (Solsystemets mitt)',
+                subtitle: 'Vår egen stjärna',
+                radius: 26,           // Skalenligt mycket större än jorden (ca 25x i denna vy för wow-känsla!)
+                distance: 0,          // Avstånd i 3D-scenen
+                speed: 0,
+                tilt: 0.12,
+                color: '#ffba42',
+                orbitColor: null,
+                sizeText: '109 gånger större än Jorden',
+                distText: '0 km (mitten)',
+                yearText: 'Snurrar på ~25 dygn',
+                tempText: 'ca 5 500 °C på ytan',
+                description: 'Solen är en enorm, glödande gasboll som håller hela solsystemet på plats med sin gravitation. Utan solens ljus och värme skulle det inte finnas något liv på jorden.',
+                funFact: 'Solen innehåller över 99,8 % av all massa i hela solsystemet! Ungefär 1,3 miljoner jordklot skulle få plats inuti solen.'
+            },
+            {
+                name: 'Merkurius',
+                type: 'stenplanet',
+                typeLabel: 'Stenplanet (Inre planet)',
+                subtitle: 'Närmast solen & minst',
+                radius: 0.65,
+                distance: 34,
+                speed: 0.022,
+                tilt: 0.03,
+                color: '#9e9b95',
+                orbitColor: '#f59e0b',
+                sizeText: '0,38 × Jorden (4 879 km)',
+                distText: '58 miljoner km',
+                yearText: '88 jorddygn',
+                tempText: '-180 °C till +430 °C',
+                description: 'Merkurius är den minsta planeten och ligger närmast solen. Den består av sten och metall och ytan är full av kratrar – precis som vår måne.',
+                funFact: 'Eftersom Merkurius nästan saknar atmosfär som kan jämna ut temperaturen är den stekhet på dagen och iskall på natten!'
+            },
+            {
+                name: 'Venus',
+                type: 'stenplanet',
+                typeLabel: 'Stenplanet (Inre planet)',
+                subtitle: 'Varmast i solsystemet',
+                radius: 1.0,
+                distance: 41,
+                speed: 0.016,
+                tilt: 3.09, // Roterar nästan upp-och-ner!
+                color: '#e3bb76',
+                orbitColor: '#f59e0b',
+                sizeText: '0,95 × Jorden (12 104 km)',
+                distText: '108 miljoner km',
+                yearText: '225 jorddygn',
+                tempText: 'ca +465 °C',
+                description: 'Venus är nästan lika stor som jorden men täcks av ett jättetjockt molnlager av koldioxid. Det skapar en extrem växthuseffekt som gör Venus till den varmaste planeten.',
+                funFact: 'Venus snurrar åt motsatt håll jämfört med de flesta andra planeter. Där går solen upp i väster och ner i öster!'
+            },
+            {
+                name: 'Jorden',
+                type: 'stenplanet',
+                typeLabel: 'Stenplanet (Inre planet)',
+                subtitle: 'Vårt hem i rymden',
+                radius: 1.05,
+                distance: 49,
+                speed: 0.012,
+                tilt: 0.41,
+                color: '#3b82f6',
+                orbitColor: '#f59e0b',
+                hasMoon: true,
+                sizeText: '1 × Jorden (12 742 km)',
+                distText: '150 miljoner km (1 AE)',
+                yearText: '365 dygn (1 år)',
+                tempText: 'Medel +15 °C',
+                description: 'Jorden är den största av stenplaneterna och den enda planeten vi känner till som har flytande vatten på ytan, syrerik luft och liv.',
+                funFact: 'Ungefär 71 % av jordens yta täcks av hav. Det är därför den brukar kallas för ”den blå planeten”!'
+            },
+            {
+                name: 'Mars',
+                type: 'stenplanet',
+                typeLabel: 'Stenplanet (Inre planet)',
+                subtitle: 'Den röda planeten',
+                radius: 0.85,
+                distance: 58,
+                speed: 0.0095,
+                tilt: 0.44,
+                color: '#d95b43',
+                orbitColor: '#f59e0b',
+                sizeText: '0,53 × Jorden (6 779 km)',
+                distText: '228 miljoner km',
+                yearText: '687 jorddygn',
+                tempText: 'Medel -63 °C',
+                description: 'Mars kallas för ”den röda planeten” eftersom dess mark är full av rost (järnoxid). På Mars finns både polarisar, djupa raviner och solsystemets högsta vulkan.',
+                funFact: 'Vulkanen Olympus Mons på Mars är ungefär tre gånger så hög som Mount Everest på jorden!'
+            },
+            {
+                name: 'Jupiter',
+                type: 'gasplanet',
+                typeLabel: 'Gasplanet (Yttre planet)',
+                subtitle: 'Solsystemets gigant',
+                radius: 4.5,
+                distance: 78,
+                speed: 0.0055,
+                tilt: 0.05,
+                color: '#d8b48c',
+                orbitColor: '#22d3ee',
+                hasJupiterMoons: true,
+                sizeText: '11 × Jorden (139 820 km)',
+                distText: '778 miljoner km',
+                yearText: '11,9 jordår',
+                tempText: 'ca -110 °C i molnen',
+                description: 'Jupiter är den största planeten i solsystemet. Den har ingen fast mark att gå på utan består mest av gaserna väte och helium, med tydliga randiga molnband.',
+                funFact: 'Den stora röda fläcken på Jupiter är en jättelik storm som har rasat i över 300 år. Hela jorden skulle få plats inuti den!'
+            },
+            {
+                name: 'Saturnus',
+                type: 'gasplanet',
+                typeLabel: 'Gasplanet (Yttre planet)',
+                subtitle: 'Ringarnas planet',
+                radius: 3.7,
+                distance: 98,
+                speed: 0.004,
+                tilt: 0.47,
+                color: '#e6d2a2',
+                orbitColor: '#22d3ee',
+                hasRings: true,
+                sizeText: '9,1 × Jorden (116 460 km)',
+                distText: '1,4 miljarder km',
+                yearText: '29,5 jordår',
+                tempText: 'ca -140 °C',
+                description: 'Saturnus är den näst största planeten och känd för sitt vackra ringsystem. Ringarna består av miljarder bitar av is, damm och sten som svävar runt planeten.',
+                funFact: 'Saturnus har så låg densitet (täthet) att den faktiskt skulle flyta om man la den i ett gigantiskt badkar med vatten!'
+            },
+            {
+                name: 'Uranus',
+                type: 'gasplanet',
+                typeLabel: 'Gasplanet / Isjätte',
+                subtitle: 'Lutar på sidan',
+                radius: 2.35,
+                distance: 114,
+                speed: 0.0028,
+                tilt: 1.71, // Lutar nästan 98 grader!
+                color: '#7dd3fc',
+                orbitColor: '#22d3ee',
+                hasThinRing: true,
+                sizeText: '4 × Jorden (50 724 km)',
+                distText: '2,9 miljarder km',
+                yearText: '84 jordår',
+                tempText: 'ca -195 °C',
+                description: 'Uranus är en kall gas- och isjätte med en vacker ljusblå färg som kommer från gasen metan i atmosfären. Den har också tunna, mörka ringar.',
+                funFact: 'Uranus lutar så mycket att det ser ut som om den rullar fram på sidan runt solen!'
+            },
+            {
+                name: 'Neptunus',
+                type: 'gasplanet',
+                typeLabel: 'Gasplanet / Isjätte',
+                subtitle: 'Ytterst & blåsigast',
+                radius: 2.25,
+                distance: 128,
+                speed: 0.0022,
+                tilt: 0.49,
+                color: '#3b66f5',
+                orbitColor: '#22d3ee',
+                sizeText: '3,9 × Jorden (49 244 km)',
+                distText: '4,5 miljarder km',
+                yearText: '165 jordår',
+                tempText: 'ca -200 °C',
+                description: 'Neptunus är den planet som ligger längst bort från solen. Den är djupblå, iskall och har de kraftigaste stormarna och vindarna i hela solsystemet.',
+                funFact: 'Vindarna på Neptunus kan blåsa i över 2 000 km/h – det är snabbare än ljudets hastighet på jorden!'
+            }
+        ];
+
+        // Data för Jordens måne och Jupiters 4 stora galileiska månar
+        const MOON_DATA = [
+            {
+                name: 'Månen',
+                parentName: 'Jorden',
+                type: 'måne',
+                typeLabel: 'Måne (Jordens enda måne)',
+                subtitle: 'Vår närmaste granne i rymden',
+                radius: 0.28,
+                distance: 2.3,
+                speed: 0.04,
+                color: '#cbd5e1',
+                sizeText: 'Ungefär ¼ av Jorden (3 474 km)',
+                distText: 'ca 384 000 km från Jorden',
+                yearText: '27,3 dygn runt Jorden',
+                tempText: '-170 °C till +120 °C',
+                description: 'Månen är jordens enda naturliga satellit. Den lyser inte av sig själv utan speglar ljuset från solen. Dess gravitation skapar tidvatten (ebb och flod) i jordens hav.',
+                funFact: 'År 1969 blev Neil Armstrong den första människan att gå på månen!'
+            },
+            {
+                name: 'Io',
+                parentName: 'Jupiter',
+                type: 'måne',
+                typeLabel: 'Måne (Runt Jupiter)',
+                subtitle: 'Vulkanmånen',
+                radius: 0.36,
+                distance: 6.2,
+                speed: 0.052,
+                color: '#facc15',
+                sizeText: 'Lite större än vår måne (3 643 km)',
+                distText: '422 000 km från Jupiter',
+                yearText: '1,8 dygn runt Jupiter',
+                tempText: 'ca -143 °C (lava är +1 600 °C)',
+                description: 'Io är den innersta av Jupiters stora månar och den mest vulkaniskt aktiva platsen i hela solsystemet. Den är gul och fläckig av svavel.',
+                funFact: 'På Io finns det över 400 aktiva vulkaner som sprutar lava hundratals kilometer ut i rymden!'
+            },
+            {
+                name: 'Europa',
+                parentName: 'Jupiter',
+                type: 'måne',
+                typeLabel: 'Måne (Runt Jupiter)',
+                subtitle: 'Ismånen med gömt hav',
+                radius: 0.32,
+                distance: 7.4,
+                speed: 0.036,
+                color: '#e2e8f0',
+                sizeText: 'Lite mindre än vår måne (3 122 km)',
+                distText: '671 000 km från Jupiter',
+                yearText: '3,5 dygn runt Jupiter',
+                tempText: 'ca -160 °C',
+                description: 'Europa är täckt av ett tjockt, slätt lager av is med långa sprickor. Forskare tror att det gömmer sig ett enormt hav av flytande vatten under isen.',
+                funFact: 'Eftersom det finns flytande vatten under isen är Europa en av de mest spännande platserna att leta efter liv i rymden!'
+            },
+            {
+                name: 'Ganymedes',
+                parentName: 'Jupiter',
+                type: 'måne',
+                typeLabel: 'Måne (Runt Jupiter)',
+                subtitle: 'Största månen i solsystemet',
+                radius: 0.52,
+                distance: 8.8,
+                speed: 0.025,
+                color: '#a8a29e',
+                sizeText: 'Större än planeten Merkurius! (5 268 km)',
+                distText: '1,07 miljoner km från Jupiter',
+                yearText: '7,2 dygn runt Jupiter',
+                tempText: 'ca -163 °C',
+                description: 'Ganymedes är den absolut största månen i hela solsystemet – den är till och med större än planeten Merkurius. Ytan består av både sten och is.',
+                funFact: 'Ganymedes är den enda månen vi känner till som har ett eget magnetfält, precis som jorden!'
+            },
+            {
+                name: 'Callisto',
+                parentName: 'Jupiter',
+                type: 'måne',
+                typeLabel: 'Måne (Runt Jupiter)',
+                subtitle: 'Den uråldriga kratermånen',
+                radius: 0.46,
+                distance: 10.3,
+                speed: 0.017,
+                color: '#78716c',
+                sizeText: 'Nästan lika stor som Merkurius (4 821 km)',
+                distText: '1,88 miljoner km från Jupiter',
+                yearText: '16,7 dygn runt Jupiter',
+                tempText: 'ca -139 °C',
+                description: 'Callisto är den yttersta av de fyra stora jupitermånarna. Dess mörka yta är helt täckt av tusentals gamla nedslagskratrar.',
+                funFact: 'Callisto har den äldsta och mest kraterfyllda ytan i hela solsystemet!'
+            }
+        ];
+
+        // ============================================================
+        // 2. PROCEDURGENERERADE TEXTURER (För realistiskt utseende)
+        // ============================================================
+        function createPlanetTexture(name) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            const rand = (seed) => {
+                const x = Math.sin(seed * 12.9898) * 43758.5453;
+                return x - Math.floor(x);
+            };
+
+            if (name === 'Solen') {
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0, '#ff8c00');
+                grad.addColorStop(0.5, '#ffd04d');
+                grad.addColorStop(1, '#ff7b00');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 256);
+                for (let i = 0; i < 180; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,200,0.28)' : 'rgba(255,90,0,0.25)';
+                    ctx.beginPath();
+                    ctx.arc(rand(i) * 512, rand(i + 50) * 256, 4 + rand(i + 99) * 18, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (name === 'Merkurius') {
+                ctx.fillStyle = '#9a968e';
+                ctx.fillRect(0, 0, 512, 256);
+                for (let i = 0; i < 120; i++) {
+                    const x = rand(i * 3) * 512;
+                    const y = rand(i * 7) * 256;
+                    const r = 3 + rand(i * 11) * 16;
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(70,68,64,0.35)' : 'rgba(195,190,180,0.25)';
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (name === 'Venus') {
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0, '#c89b54');
+                grad.addColorStop(0.3, '#e8ca86');
+                grad.addColorStop(0.6, '#d9b36c');
+                grad.addColorStop(1, '#b88b47');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 256);
+                for (let y = 0; y < 256; y += 8) {
+                    ctx.fillStyle = y % 16 === 0 ? 'rgba(255,235,190,0.18)' : 'rgba(160,110,45,0.15)';
+                    ctx.fillRect(0, y, 512, 5 + rand(y) * 6);
+                }
+            } else if (name === 'Jorden') {
+                // Djupa hav
+                ctx.fillStyle = '#1e5cb3';
+                ctx.fillRect(0, 0, 512, 256);
+                // Kontinenter (gröna/bruna former)
+                const continents = [
+                    {x: 110, y: 80, rx: 55, ry: 32, c: '#3a8c4a'},
+                    {x: 145, y: 150, rx: 32, ry: 45, c: '#408244'},
+                    {x: 270, y: 78, rx: 68, ry: 28, c: '#4a9147'},
+                    {x: 275, y: 140, rx: 38, ry: 40, c: '#b89f5d'}, // Afrika/Sahara
+                    {x: 390, y: 92, rx: 62, ry: 30, c: '#3f8a48'},
+                    {x: 420, y: 175, rx: 28, ry: 18, c: '#b3814f'}  // Australien
+                ];
+                continents.forEach(con => {
+                    ctx.fillStyle = con.c;
+                    ctx.beginPath();
+                    ctx.ellipse(con.x, con.y, con.rx, con.ry, 0.2, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                // Polarisar
+                ctx.fillStyle = 'rgba(245, 250, 255, 0.92)';
+                ctx.fillRect(0, 0, 512, 20);
+                ctx.fillRect(0, 236, 512, 20);
+                // Molnslöjor
+                for (let i = 0; i < 40; i++) {
+                    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                    ctx.beginPath();
+                    ctx.ellipse(rand(i) * 512, 25 + rand(i + 20) * 206, 20 + rand(i) * 35, 5 + rand(i) * 6, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            } else if (name === 'Mars') {
+                ctx.fillStyle = '#c9563c';
+                ctx.fillRect(0, 0, 512, 256);
+                for (let i = 0; i < 90; i++) {
+                    ctx.fillStyle = i % 2 === 0 ? 'rgba(130,40,25,0.35)' : 'rgba(235,130,90,0.25)';
+                    ctx.beginPath();
+                    ctx.ellipse(rand(i) * 512, rand(i + 30) * 256, 8 + rand(i) * 28, 5 + rand(i) * 14, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                // Vita polarisar
+                ctx.fillStyle = 'rgba(255,250,245,0.85)';
+                ctx.fillRect(0, 0, 512, 12);
+                ctx.fillRect(0, 244, 512, 12);
+            } else if (name === 'Jupiter') {
+                const bands = [
+                    '#9e8468', '#d9c2a3', '#b87e52', '#e8d9c0', '#c99365',
+                    '#f0e4d2', '#a86f49', '#e3cfb1', '#8f7558', '#d6bc98'
+                ];
+                bands.forEach((col, i) => {
+                    ctx.fillStyle = col;
+                    ctx.fillRect(0, (i / bands.length) * 256, 512, 28);
+                });
+                // Den stora röda fläcken
+                ctx.fillStyle = '#c95238';
+                ctx.beginPath();
+                ctx.ellipse(320, 165, 34, 18, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#e38064';
+                ctx.beginPath();
+                ctx.ellipse(320, 165, 20, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (name === 'Saturnus') {
+                const bands = [
+                    '#b5a176', '#e0cfa6', '#cfb888', '#efe3c2', '#d4be8e',
+                    '#e6d7b0', '#bfa97c', '#e8d9b5'
+                ];
+                bands.forEach((col, i) => {
+                    ctx.fillStyle = col;
+                    ctx.fillRect(0, (i / bands.length) * 256, 512, 34);
+                });
+            } else if (name === 'Uranus') {
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0, '#5ec2d6');
+                grad.addColorStop(0.5, '#99e6f0');
+                grad.addColorStop(1, '#58b8cc');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 256);
+            } else if (name === 'Neptunus') {
+                const grad = ctx.createLinearGradient(0, 0, 0, 256);
+                grad.addColorStop(0, '#1e3fa8');
+                grad.addColorStop(0.5, '#3b6df0');
+                grad.addColorStop(1, '#18328a');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 512, 256);
+                for (let i = 0; i < 12; i++) {
+                    ctx.fillStyle = 'rgba(130, 180, 255, 0.22)';
+                    ctx.fillRect(0, rand(i) * 256, 512, 4 + rand(i + 5) * 8);
+                }
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.needsUpdate = true;
+            return texture;
+        }
+
+        // Skapar textur till Saturnus ringar
+        function createRingTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 256, 0);
+            grad.addColorStop(0.0, 'rgba(180, 160, 120, 0.0)');
+            grad.addColorStop(0.15, 'rgba(215, 195, 150, 0.65)');
+            grad.addColorStop(0.45, 'rgba(240, 225, 185, 0.9)');
+            grad.addColorStop(0.55, 'rgba(100, 90, 70, 0.2)'); // Cassinis delning
+            grad.addColorStop(0.65, 'rgba(225, 205, 160, 0.85)');
+            grad.addColorStop(0.88, 'rgba(195, 175, 135, 0.45)');
+            grad.addColorStop(1.0, 'rgba(180, 160, 120, 0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 256, 32);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // ============================================================
+        // 3. THREE.JS SCEN, KAMERA, LJUS & STJÄRNHIMMEL
+        // ============================================================
+        const container = document.getElementById('canvas-container');
+        const labelsContainer = document.getElementById('labels-container');
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x03050a);
+
+        const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const defaultCamTarget = new THREE.Vector3(0, 0, 0);
+        let camTarget = defaultCamTarget.clone();
+        let camSpherical = { radius: 175, theta: 0.6, phi: 1.05 }; // Kamera vinkel (sphäriska koordinater)
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // Ljus: Solen lyser upp planeterna inifrån + svagt rymdljus så mörka sidor ändå syns lite
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.34);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.PointLight(0xfff5db, 2.2, 520, 0.3);
+        sunLight.position.set(0, 0, 0);
+        scene.add(sunLight);
+
+        // Skapa stjärnhimmel
+        function createStars() {
+            const starGeo = new THREE.BufferGeometry();
+            const count = 2200;
+            const positions = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                const r = 280 + Math.random() * 320;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+                positions[i * 3 + 2] = r * Math.cos(phi);
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.75, transparent: true, opacity: 0.85 });
+            scene.add(new THREE.Points(starGeo, starMat));
+        }
+        createStars();
+
+        // Asteroidbältet mellan Mars (58) och Jupiter (78) för tydlig uppdelning mellan sten- och gasplaneter!
+        function createAsteroidBelt() {
+            const count = 480;
+            const geo = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const dist = 64.5 + Math.random() * 6.0;
+                const y = (Math.random() - 0.5) * 1.6;
+                positions[i * 3] = Math.cos(angle) * dist;
+                positions[i * 3 + 1] = y;
+                positions[i * 3 + 2] = Math.sin(angle) * dist;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const mat = new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.45, transparent: true, opacity: 0.65 });
+            const belt = new THREE.Points(geo, mat);
+            scene.add(belt);
+            return belt;
+        }
+        const asteroidBelt = createAsteroidBelt();
+
+        // ============================================================
+        // 4. BYGG SOLSYSTEMETS HIMLAKROPPAR & ETIKETTER
+        // ============================================================
+        const bodyObjects = []; // Sparar mesh, bana, etikett, data
+        const moonObjects = []; // Sparar alla klickbara månar (Jordens + Jupiters)
+        const clickableMeshes = [];
+
+        PLANET_DATA.forEach((data, idx) => {
+            const group = new THREE.Group();
+            scene.add(group);
+
+            const geometry = new THREE.SphereGeometry(data.radius, 40, 32);
+            const texture = createPlanetTexture(data.name);
+
+            let material;
+            if (data.name === 'Solen') {
+                material = new THREE.MeshBasicMaterial({ map: texture });
+                // Mjuk glöd runt solen
+                const glowGeo = new THREE.SphereGeometry(data.radius * 1.32, 32, 32);
+                const glowMat = new THREE.MeshBasicMaterial({
+                    color: 0xffaa33,
+                    transparent: true,
+                    opacity: 0.22,
+                    side: THREE.BackSide
+                });
+                const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+                group.add(glowMesh);
+            } else {
+                material = new THREE.MeshStandardMaterial({
+                    map: texture,
+                    roughness: data.type === 'gasplanet' ? 0.85 : 0.78,
+                    metalness: 0.05
+                });
+            }
+
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.rotation.z = data.tilt || 0;
+            mesh.userData = { bodyName: data.name };
+            group.add(mesh);
+            clickableMeshes.push(mesh);
+
+            // Saturnus ringar
+            if (data.hasRings) {
+                const ringGeo = new THREE.RingGeometry(data.radius * 1.35, data.radius * 2.35, 64);
+                const pos = ringGeo.attributes.position;
+                const uv = ringGeo.attributes.uv;
+                for (let i = 0; i < pos.count; i++) {
+                    const v3 = new THREE.Vector3().fromBufferAttribute(pos, i);
+                    const r = v3.length();
+                    uv.setXY(i, (r - data.radius * 1.35) / (data.radius * 1.0), 0.5);
+                }
+                const ringMat = new THREE.MeshBasicMaterial({
+                    map: createRingTexture(),
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.9
+                });
+                const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                ringMesh.rotation.x = Math.PI / 2;
+                ringMesh.rotation.y = data.tilt || 0;
+                group.add(ringMesh);
+            }
+
+            // Uranus tunna ring
+            if (data.hasThinRing) {
+                const ringGeo = new THREE.RingGeometry(data.radius * 1.4, data.radius * 1.62, 64);
+                const ringMat = new THREE.MeshBasicMaterial({
+                    color: 0xa5f3fc,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.35
+                });
+                const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                ringMesh.rotation.x = Math.PI / 2;
+                ringMesh.rotation.y = data.tilt || 0;
+                group.add(ringMesh);
+            }
+
+            // Omloppsbana (färgkodad: orange/bärnsten för stenplaneter, cyan för gasplaneter)
+            let orbitLine = null;
+            if (data.distance > 0) {
+                const orbitGeo = new THREE.RingGeometry(data.distance - 0.14, data.distance + 0.14, 128);
+                const orbitMat = new THREE.MeshBasicMaterial({
+                    color: data.orbitColor,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.28
+                });
+                orbitLine = new THREE.Mesh(orbitGeo, orbitMat);
+                orbitLine.rotation.x = Math.PI / 2;
+                scene.add(orbitLine);
+            }
+
+            // Flytande namnetikett i 2D
+            const labelEl = document.createElement('button');
+            const badgeDot = data.type === 'stenplanet'
+                ? 'bg-amber-400'
+                : (data.type === 'gasplanet' ? 'bg-cyan-400' : 'bg-yellow-300');
+            labelEl.className = 'planet-label glass-panel px-2 py-0.5 rounded-full text-[11px] font-semibold text-white flex items-center gap-1.5 shadow-lg';
+            labelEl.innerHTML = `<span class="w-2 h-2 rounded-full ${badgeDot}"></span><span>${data.name}</span>`;
+            labelEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectBody(data.name);
+            });
+            labelsContainer.appendChild(labelEl);
+
+            // Sprid ut startvinklarna snyggt runt solen
+            const initialAngle = idx === 0 ? 0 : idx * 1.15;
+
+            bodyObjects.push({
+                data,
+                group,
+                mesh,
+                orbitLine,
+                labelEl,
+                angle: initialAngle
+            });
+        });
+
+        // Bygg alla månar (Jordens måne + Jupiters galileiska månar)
+        MOON_DATA.forEach((mData, idx) => {
+            const parentObj = bodyObjects.find(b => b.data.name === mData.parentName);
+            if (!parentObj) return;
+
+            const moonGeo = new THREE.SphereGeometry(mData.radius, 24, 20);
+            const moonMat = new THREE.MeshStandardMaterial({ color: mData.color, roughness: 0.85, metalness: 0.05 });
+            const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+            moonMesh.userData = { bodyName: mData.name };
+            parentObj.group.add(moonMesh);
+            clickableMeshes.push(moonMesh);
+
+            // Namnetikett för månen (något mindre text)
+            const labelEl = document.createElement('button');
+            labelEl.className = 'planet-label glass-panel px-1.5 py-0.5 rounded-full text-[10px] font-medium text-slate-200 flex items-center gap-1 shadow';
+            labelEl.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-purple-300"></span><span>${mData.name}</span>`;
+            labelEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectBody(mData.name);
+            });
+            labelsContainer.appendChild(labelEl);
+
+            moonObjects.push({
+                data: mData,
+                parentObj,
+                mesh: moonMesh,
+                labelEl,
+                angle: idx * 1.4
+            });
+        });
+
+        // ============================================================
+        // 5. KAMERAKONTROLLER (Mus, Touch & Zoom)
+        // ============================================================
+        let isDragging = false;
+        let pointerDownPos = { x: 0, y: 0 };
+        let lastPointerPos = { x: 0, y: 0 };
+        let activeFilter = 'all';
+        let isPlaying = true;
+        let showLabels = true;
+        let selectedBodyName = null;
+
+        function updateCameraPosition() {
+            camSpherical.phi = Math.max(0.18, Math.min(Math.PI - 0.18, camSpherical.phi));
+            camSpherical.radius = Math.max(3, Math.min(340, camSpherical.radius));
+
+            const sinPhi = Math.sin(camSpherical.phi);
+            camera.position.x = camTarget.x + camSpherical.radius * sinPhi * Math.sin(camSpherical.theta);
+            camera.position.y = camTarget.y + camSpherical.radius * Math.cos(camSpherical.phi);
+            camera.position.z = camTarget.z + camSpherical.radius * sinPhi * Math.cos(camSpherical.theta);
+            camera.lookAt(camTarget);
+        }
+        updateCameraPosition();
+
+        // Mus-händelser
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+            lastPointerPos = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - lastPointerPos.x;
+            const dy = e.clientY - lastPointerPos.y;
+            camSpherical.theta -= dx * 0.0065;
+            camSpherical.phi -= dy * 0.0065;
+            lastPointerPos = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (!isDragging) return;
+            isDragging = false;
+            const moved = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+            if (moved < 6) {
+                handleCanvasClick(e.clientX, e.clientY);
+            }
+        });
+
+        renderer.domElement.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            camSpherical.radius += e.deltaY * 0.08;
+        }, { passive: false });
+
+        // Touch-händelser (för iPad/mobil)
+        let lastPinchDist = null;
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                pointerDownPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                lastPinchDist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+            }
+        }, { passive: true });
+
+        renderer.domElement.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && isDragging) {
+                const dx = e.touches[0].clientX - lastPointerPos.x;
+                const dy = e.touches[0].clientY - lastPointerPos.y;
+                camSpherical.theta -= dx * 0.007;
+                camSpherical.phi -= dy * 0.007;
+                lastPointerPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            } else if (e.touches.length === 2 && lastPinchDist !== null) {
+                const dist = Math.hypot(
+                    e.touches[0].clientX - e.touches[1].clientX,
+                    e.touches[0].clientY - e.touches[1].clientY
+                );
+                camSpherical.radius -= (dist - lastPinchDist) * 0.25;
+                lastPinchDist = dist;
+            }
+        }, { passive: true });
+
+        renderer.domElement.addEventListener('touchend', (e) => {
+            if (e.touches.length === 0 && isDragging) {
+                isDragging = false;
+                const t = e.changedTouches[0];
+                const moved = Math.hypot(t.clientX - pointerDownPos.x, t.clientY - pointerDownPos.y);
+                if (moved < 10) {
+                    handleCanvasClick(t.clientX, t.clientY);
+                }
+            }
+            if (e.touches.length < 2) lastPinchDist = null;
+        });
+
+        // Raycasting för att känna av klick på en 3D-planet
+        const raycaster = new THREE.Raycaster();
+        const mouseVec = new THREE.Vector2();
+
+        function handleCanvasClick(clientX, clientY) {
+            mouseVec.x = (clientX / window.innerWidth) * 2 - 1;
+            mouseVec.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouseVec, camera);
+            const hits = raycaster.intersectObjects(clickableMeshes, false);
+            if (hits.length > 0) {
+                const name = hits[0].object.userData.bodyName;
+                selectBody(name);
+            }
+        }
+
+        // ============================================================
+        // 6. UI-INTERAKTION: FAKTARUTA, FILTER & KONTROLLER
+        // ============================================================
+        const factCard = document.getElementById('fact-card');
+        const factBadge = document.getElementById('fact-badge');
+        const factName = document.getElementById('fact-name');
+        const factSubtitle = document.getElementById('fact-subtitle');
+        const factDesc = document.getElementById('fact-description');
+        const factSize = document.getElementById('fact-size');
+        const factDist = document.getElementById('fact-distance');
+        const factYear = document.getElementById('fact-year');
+        const factTemp = document.getElementById('fact-temp');
+        const factFun = document.getElementById('fact-fun');
+
+        function selectBody(name) {
+            const obj = bodyObjects.find(b => b.data.name === name) || moonObjects.find(m => m.data.name === name);
+            if (!obj) return;
+            selectedBodyName = name;
+            const d = obj.data;
+
+            factName.textContent = d.name;
+            factSubtitle.textContent = d.subtitle;
+            factDesc.textContent = d.description;
+            factSize.textContent = d.sizeText;
+            factDist.textContent = d.distText;
+            factYear.textContent = d.yearText;
+            factTemp.textContent = d.tempText;
+            factFun.textContent = d.funFact;
+
+            if (d.type === 'stenplanet') {
+                factBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5 bg-amber-500/20 text-amber-300 border border-amber-400/40';
+                factBadge.innerHTML = '🪨 ' + d.typeLabel;
+            } else if (d.type === 'gasplanet') {
+                factBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5 bg-cyan-500/20 text-cyan-300 border border-cyan-400/40';
+                factBadge.innerHTML = '💨 ' + d.typeLabel;
+            } else if (d.type === 'måne') {
+                factBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5 bg-purple-500/20 text-purple-200 border border-purple-400/40';
+                factBadge.innerHTML = '🌙 ' + d.typeLabel;
+            } else {
+                factBadge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider mb-1.5 bg-yellow-500/20 text-yellow-200 border border-yellow-400/40';
+                factBadge.innerHTML = '☀️ ' + d.typeLabel;
+            }
+
+            factCard.classList.remove('hidden');
+
+            // Zooma mjukt närmare den valda himlakroppen
+            camSpherical.radius = d.type === 'måne'
+                ? Math.max(d.radius * 12, 5.5)
+                : (d.name === 'Solen' ? 88 : Math.max(d.radius * 5.2, 14));
+        }
+
+        document.getElementById('btn-close-fact').addEventListener('click', () => {
+            factCard.classList.add('hidden');
+            selectedBodyName = null;
+        });
+
+        // Snabbnavigering längst ner
+        document.querySelectorAll('.nav-body-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectBody(btn.dataset.body);
+            });
+        });
+
+        // Filter: Alla / Stenplaneter / Gasplaneter
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeFilter = btn.dataset.filter;
+                document.querySelectorAll('.filter-btn').forEach(b => {
+                    b.classList.remove('bg-indigo-500', 'bg-amber-500', 'bg-cyan-500', 'text-white', 'shadow');
+                    b.classList.add('text-slate-300');
+                });
+                if (activeFilter === 'all') btn.classList.add('bg-indigo-500', 'text-white', 'shadow');
+                if (activeFilter === 'stenplanet') btn.classList.add('bg-amber-500', 'text-white', 'shadow');
+                if (activeFilter === 'gasplanet') btn.classList.add('bg-cyan-500', 'text-white', 'shadow');
+
+                bodyObjects.forEach(obj => {
+                    const visibleByFilter =
+                        activeFilter === 'all' ||
+                        obj.data.type === 'stjärna' ||
+                        obj.data.type === activeFilter;
+                    obj.mesh.material.transparent = !visibleByFilter;
+                    obj.mesh.material.opacity = visibleByFilter ? 1.0 : 0.2;
+                    if (obj.orbitLine) {
+                        obj.orbitLine.material.opacity = visibleByFilter ? 0.35 : 0.05;
+                    }
+                    obj.labelEl.style.opacity = visibleByFilter ? '1' : '0.2';
+                });
+
+                // Anpassa kameran för att visa de inre eller yttre planeterna
+                selectedBodyName = null;
+                factCard.classList.add('hidden');
+                if (activeFilter === 'stenplanet') {
+                    camSpherical.radius = 95;
+                    camSpherical.phi = 0.85;
+                } else {
+                    camSpherical.radius = 175;
+                    camSpherical.phi = 1.05;
+                }
+            });
+        });
+
+        // Spela / Pausa
+        const btnPlayPause = document.getElementById('btn-play-pause');
+        const playPauseIcon = document.getElementById('play-pause-icon');
+        const playPauseText = document.getElementById('play-pause-text');
+        btnPlayPause.addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            playPauseIcon.textContent = isPlaying ? '⏸️' : '▶️';
+            playPauseText.textContent = isPlaying ? 'Pausa' : 'Spela';
+        });
+
+        // Visa/Dölj namnetiketter
+        const btnLabels = document.getElementById('btn-labels');
+        btnLabels.addEventListener('click', () => {
+            showLabels = !showLabels;
+            labelsContainer.style.display = showLabels ? 'block' : 'none';
+            btnLabels.classList.toggle('bg-white/10', showLabels);
+            btnLabels.classList.toggle('text-slate-400', !showLabels);
+        });
+
+        // Återställ kameran
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            selectedBodyName = null;
+            factCard.classList.add('hidden');
+            camSpherical = { radius: 175, theta: 0.6, phi: 1.05 };
+        });
+
+        // Responsivitet vid ändrad fönsterstorlek
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ============================================================
+        // 7. ANIMATIONSLOOP
+        // ============================================================
+        const tempVec = new THREE.Vector3();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isPlaying) {
+                asteroidBelt.rotation.y += 0.0005;
+            }
+
+            bodyObjects.forEach(obj => {
+                const d = obj.data;
+                if (isPlaying && d.distance > 0) {
+                    obj.angle += d.speed;
+                }
+                obj.group.position.x = Math.cos(obj.angle) * d.distance;
+                obj.group.position.z = Math.sin(obj.angle) * d.distance;
+
+                // Egenrotation
+                obj.mesh.rotation.y += isPlaying ? (d.name === 'Solen' ? 0.002 : 0.008) : 0;
+            });
+
+            // Animera alla månar (Jordens + Jupiters)
+            moonObjects.forEach(m => {
+                if (isPlaying) {
+                    m.angle += m.data.speed;
+                }
+                m.mesh.position.x = Math.cos(m.angle) * m.data.distance;
+                m.mesh.position.z = Math.sin(m.angle) * m.data.distance;
+                m.mesh.position.y = Math.sin(m.angle * 2) * 0.15;
+            });
+
+            // Följ vald himlakropp (planet eller måne) mjukt med kameran
+            if (selectedBodyName) {
+                const targetObj = bodyObjects.find(b => b.data.name === selectedBodyName);
+                if (targetObj) {
+                    camTarget.lerp(targetObj.group.position, 0.08);
+                } else {
+                    const targetMoon = moonObjects.find(m => m.data.name === selectedBodyName);
+                    if (targetMoon) {
+                        targetMoon.mesh.getWorldPosition(tempVec);
+                        camTarget.lerp(tempVec, 0.08);
+                    }
+                }
+            } else {
+                camTarget.lerp(defaultCamTarget, 0.08);
+            }
+
+            updateCameraPosition();
+            renderer.render(scene, camera);
+
+            // Uppdatera 2D-etiketternas skärmpositioner
+            if (showLabels) {
+                const halfW = window.innerWidth / 2;
+                const halfH = window.innerHeight / 2;
+
+                bodyObjects.forEach(obj => {
+                    tempVec.copy(obj.group.position);
+                    tempVec.y += obj.data.radius + 1.0;
+                    tempVec.project(camera);
+
+                    if (tempVec.z > 1) {
+                        obj.labelEl.style.display = 'none';
+                    } else {
+                        const x = (tempVec.x * halfW) + halfW;
+                        const y = -(tempVec.y * halfH) + halfH;
+                        obj.labelEl.style.display = 'flex';
+                        obj.labelEl.style.left = `${x}px`;
+                        obj.labelEl.style.top = `${y}px`;
+                    }
+                });
+
+                moonObjects.forEach(m => {
+                    // Visa månarnas etiketter när kameran är relativt nära (eller om månen/dess planet är vald)
+                    const distToCam = camera.position.distanceTo(m.parentObj.group.position);
+                    const shouldShow =
+                        selectedBodyName === m.data.name ||
+                        selectedBodyName === m.data.parentName ||
+                        distToCam < 45;
+
+                    if (!shouldShow) {
+                        m.labelEl.style.display = 'none';
+                        return;
+                    }
+
+                    m.mesh.getWorldPosition(tempVec);
+                    tempVec.y += m.data.radius + 0.5;
+                    tempVec.project(camera);
+
+                    if (tempVec.z > 1) {
+                        m.labelEl.style.display = 'none';
+                    } else {
+                        const x = (tempVec.x * halfW) + halfW;
+                        const y = -(tempVec.y * halfH) + halfH;
+                        m.labelEl.style.display = 'flex';
+                        m.labelEl.style.left = `${x}px`;
+                        m.labelEl.style.top = `${y}px`;
+                    }
+                });
+            }
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
